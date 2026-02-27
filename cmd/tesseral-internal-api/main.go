@@ -35,6 +35,7 @@ import (
 	"github.com/tesseral-labs/tesseral/internal/cloudflaredoh"
 	"github.com/tesseral-labs/tesseral/internal/common/accesstoken"
 	"github.com/tesseral-labs/tesseral/internal/common/corstrusteddomains"
+	"github.com/tesseral-labs/tesseral/internal/common/logsafe"
 	"github.com/tesseral-labs/tesseral/internal/common/projectid"
 	"github.com/tesseral-labs/tesseral/internal/common/sentryintegration"
 	commonstore "github.com/tesseral-labs/tesseral/internal/common/store"
@@ -86,6 +87,53 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
+type internalAPIConfig struct {
+	OTELExportTraces                  bool          `conf:"otel_export_traces,noredact"`
+	OTLPTraceGRPCInsecure             bool          `conf:"otlp_trace_grpc_insecure,noredact"`
+	ConsoleDomain                     string        `conf:"console_domain,noredact"`
+	AuthAppsRootDomain                string        `conf:"auth_apps_root_domain,noredact"`
+	TesseralDNSVaultCNAMEValue        string        `conf:"tesseral_dns_vault_cname_value,noredact"`
+	SESSPFMXRecordValue               string        `conf:"ses_spf_mx_record_value,noredact"`
+	DB                                dbconn.Config `conf:"db"`
+	CloudflareAPIToken                string        `conf:"cloudflare_api_token"`
+	ConsoleProjectID                  string        `conf:"console_project_id,noredact"`
+	IntermediateSessionKMSKeyID       string        `conf:"intermediate_session_kms_key_id,noredact"`
+	KMSEndpoint                       string        `conf:"kms_endpoint_resolver_url,noredact"`
+	PageEncodingValue                 string        `conf:"page-encoding-value"`
+	S3UserContentBucketName           string        `conf:"s3_user_content_bucket_name,noredact"`
+	S3Endpoint                        string        `conf:"s3_endpoint_resolver_url,noredact"`
+	SESEndpoint                       string        `conf:"ses_endpoint_resolver_url,noredact"`
+	ServeAddr                         string        `conf:"serve_addr,noredact"`
+	SessionSigningKeysKMS             kms.Config    `conf:"session_signing_keys_kms,noredact"`
+	GithubOAuthClientSecretsKMS       kms.Config    `conf:"github_oauth_client_secrets_kms,noredact"`
+	GoogleOAuthClientSecretsKMS       kms.Config    `conf:"google_oauth_client_secrets_kms,noredact"`
+	MicrosoftOAuthClientSecretsKMS    kms.Config    `conf:"microsoft_oauth_client_secrets_kms,noredact"`
+	OIDCClientSecretsKMS              kms.Config    `conf:"oidc_client_secrets_kms,noredact"`
+	AuthenticatorAppSecretsKMS        kms.Config    `conf:"authenticator_app_secrets_kms,noredact"`
+	UserContentBaseUrl                string        `conf:"user_content_base_url,redact"`
+	TesseralDNSCloudflareZoneID       string        `conf:"tesseral_dns_cloudflare_zone_id,noredact"`
+	StripeAPIKey                      string        `conf:"stripe_api_key"`
+	StripePriceIDGrowthTier           string        `conf:"stripe_price_id_growth_tier,noredact"`
+	SvixApiKey                        string        `conf:"svix_api_key"`
+	DefaultGoogleOAuthClientID        string        `conf:"default_google_oauth_client_id,noredact"`
+	DefaultGoogleOAuthClientSecret    string        `conf:"default_google_oauth_client_secret"`
+	DefaultGoogleOAuthRedirectURI     string        `conf:"default_google_oauth_redirect_uri,noredact"`
+	DefaultMicrosoftOAuthClientID     string        `conf:"default_microsoft_oauth_client_id,noredact"`
+	DefaultMicrosoftOAuthClientSecret string        `conf:"default_microsoft_oauth_client_secret"`
+	DefaultMicrosoftOAuthRedirectURI  string        `conf:"default_microsoft_oauth_redirect_uri,noredact"`
+	DefaultGitHubOAuthClientID        string        `conf:"default_github_oauth_client_id,noredact"`
+	DefaultGitHubOAuthClientSecret    string        `conf:"default_github_oauth_client_secret"`
+	DefaultGitHubOAuthRedirectURI     string        `conf:"default_github_oauth_redirect_uri,noredact"`
+}
+
+// logInternalAPIConfig logs a sanitized copy to avoid leaking credentials.
+func logInternalAPIConfig(config internalAPIConfig) {
+	sanitized := config
+	sanitized.DB = logsafe.SanitizeDBConfig(config.DB)
+
+	slog.Info("config", "config", conf.Redact(sanitized))
+}
+
 func main() {
 	// do direct os.Getenv here so that we don't depend on secretload, conf, or
 	// other things that themselves may fail
@@ -109,44 +157,7 @@ func main() {
 	// Attempts to load environment variables from a .env file
 	loadenv.LoadEnv()
 
-	config := struct {
-		OTELExportTraces                  bool          `conf:"otel_export_traces,noredact"`
-		OTLPTraceGRPCInsecure             bool          `conf:"otlp_trace_grpc_insecure,noredact"`
-		ConsoleDomain                     string        `conf:"console_domain,noredact"`
-		AuthAppsRootDomain                string        `conf:"auth_apps_root_domain,noredact"`
-		TesseralDNSVaultCNAMEValue        string        `conf:"tesseral_dns_vault_cname_value,noredact"`
-		SESSPFMXRecordValue               string        `conf:"ses_spf_mx_record_value,noredact"`
-		DB                                dbconn.Config `conf:"db,noredact"`
-		CloudflareAPIToken                string        `conf:"cloudflare_api_token"`
-		ConsoleProjectID                  string        `conf:"console_project_id,noredact"`
-		IntermediateSessionKMSKeyID       string        `conf:"intermediate_session_kms_key_id,noredact"`
-		KMSEndpoint                       string        `conf:"kms_endpoint_resolver_url,noredact"`
-		PageEncodingValue                 string        `conf:"page-encoding-value"`
-		S3UserContentBucketName           string        `conf:"s3_user_content_bucket_name,noredact"`
-		S3Endpoint                        string        `conf:"s3_endpoint_resolver_url,noredact"`
-		SESEndpoint                       string        `conf:"ses_endpoint_resolver_url,noredact"`
-		ServeAddr                         string        `conf:"serve_addr,noredact"`
-		SessionSigningKeysKMS             kms.Config    `conf:"session_signing_keys_kms,noredact"`
-		GithubOAuthClientSecretsKMS       kms.Config    `conf:"github_oauth_client_secrets_kms,noredact"`
-		GoogleOAuthClientSecretsKMS       kms.Config    `conf:"google_oauth_client_secrets_kms,noredact"`
-		MicrosoftOAuthClientSecretsKMS    kms.Config    `conf:"microsoft_oauth_client_secrets_kms,noredact"`
-		OIDCClientSecretsKMS              kms.Config    `conf:"oidc_client_secrets_kms,noredact"`
-		AuthenticatorAppSecretsKMS        kms.Config    `conf:"authenticator_app_secrets_kms,noredact"`
-		UserContentBaseUrl                string        `conf:"user_content_base_url,redact"`
-		TesseralDNSCloudflareZoneID       string        `conf:"tesseral_dns_cloudflare_zone_id,noredact"`
-		StripeAPIKey                      string        `conf:"stripe_api_key"`
-		StripePriceIDGrowthTier           string        `conf:"stripe_price_id_growth_tier,noredact"`
-		SvixApiKey                        string        `conf:"svix_api_key"`
-		DefaultGoogleOAuthClientID        string        `conf:"default_google_oauth_client_id,noredact"`
-		DefaultGoogleOAuthClientSecret    string        `conf:"default_google_oauth_client_secret"`
-		DefaultGoogleOAuthRedirectURI     string        `conf:"default_google_oauth_redirect_uri,noredact"`
-		DefaultMicrosoftOAuthClientID     string        `conf:"default_microsoft_oauth_client_id,noredact"`
-		DefaultMicrosoftOAuthClientSecret string        `conf:"default_microsoft_oauth_client_secret"`
-		DefaultMicrosoftOAuthRedirectURI  string        `conf:"default_microsoft_oauth_redirect_uri,noredact"`
-		DefaultGitHubOAuthClientID        string        `conf:"default_github_oauth_client_id,noredact"`
-		DefaultGitHubOAuthClientSecret    string        `conf:"default_github_oauth_client_secret"`
-		DefaultGitHubOAuthRedirectURI     string        `conf:"default_github_oauth_redirect_uri,noredact"`
-	}{
+	config := internalAPIConfig{
 		PageEncodingValue: "0000000000000000000000000000000000000000000000000000000000000000",
 	}
 
@@ -200,7 +211,7 @@ func main() {
 		slog.SetDefault(slog.New(slogHandler))
 	}
 
-	slog.Info("config", "config", conf.Redact(config))
+	logInternalAPIConfig(config)
 
 	db, err := dbconn.Open(context.Background(), config.DB)
 	if err != nil {
