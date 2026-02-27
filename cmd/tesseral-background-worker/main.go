@@ -23,6 +23,7 @@ import (
 	"github.com/tesseral-labs/tesseral/internal/backgroundworker/emailworker"
 	"github.com/tesseral-labs/tesseral/internal/backgroundworker/store"
 	"github.com/tesseral-labs/tesseral/internal/backgroundworker/webhookworker"
+	"github.com/tesseral-labs/tesseral/internal/common/logsafe"
 	"github.com/tesseral-labs/tesseral/internal/common/sentryintegration"
 	"github.com/tesseral-labs/tesseral/internal/dbconn"
 	"github.com/tesseral-labs/tesseral/internal/loadenv"
@@ -37,6 +38,25 @@ import (
 	"go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
+
+type backgroundWorkerConfig struct {
+	OTELExportTraces      bool          `conf:"otel_export_traces,noredact"`
+	OTLPTraceGRPCInsecure bool          `conf:"otlp_trace_grpc_insecure,noredact"`
+	ServeAddr             string        `conf:"serve_addr,noredact"`
+	DB                    dbconn.Config `conf:"db"`
+	SvixApiKey            string        `conf:"svix_api_key"`
+	SESBaseEndpoint       string        `conf:"ses_base_endpoint,noredact"`
+	ConsoleProjectID      string        `conf:"console_project_id,noredact"`
+	ConsoleDomain         string        `conf:"console_domain,noredact"`
+}
+
+// logBackgroundWorkerConfig logs a sanitized copy to avoid leaking credentials.
+func logBackgroundWorkerConfig(config backgroundWorkerConfig) {
+	sanitized := config
+	sanitized.DB = logsafe.SanitizeDBConfig(config.DB)
+
+	slog.Info("config", "config", conf.Redact(sanitized))
+}
 
 func main() {
 	// do direct os.Getenv here so that we don't depend on secretload, conf, or
@@ -60,16 +80,7 @@ func main() {
 
 	loadenv.LoadEnv()
 
-	config := struct {
-		OTELExportTraces      bool          `conf:"otel_export_traces,noredact"`
-		OTLPTraceGRPCInsecure bool          `conf:"otlp_trace_grpc_insecure,noredact"`
-		ServeAddr             string        `conf:"serve_addr,noredact"`
-		DB                    dbconn.Config `conf:"db,noredact"`
-		SvixApiKey            string        `conf:"svix_api_key"`
-		SESBaseEndpoint       string        `conf:"ses_base_endpoint,noredact"`
-		ConsoleProjectID      string        `conf:"console_project_id,noredact"`
-		ConsoleDomain         string        `conf:"console_domain,noredact"`
-	}{}
+	config := backgroundWorkerConfig{}
 
 	conf.Load(&config)
 
@@ -121,7 +132,7 @@ func main() {
 		slog.SetDefault(slog.New(slogHandler))
 	}
 
-	slog.Info("config", "config", conf.Redact(config))
+	logBackgroundWorkerConfig(config)
 
 	db, err := dbconn.Open(context.Background(), config.DB)
 	if err != nil {
